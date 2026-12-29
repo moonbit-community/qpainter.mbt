@@ -17,7 +17,7 @@ jobs:
       - name: Install Qt and C++23 dependencies
         run: sudo apt-get update && sudo apt-get install -y clang-18 cmake make qt6-base-dev pkg-config
       - name: Validate native release
-        run: bash scripts/check-native.sh
+        run: moon run --target native scripts/check-native.mbtx
       - name: Publish
         env:
           MOONCAKES_TOKEN: ${{ secrets.MOONCAKES_MOONBIT_COMMUNITY_TOKEN }}

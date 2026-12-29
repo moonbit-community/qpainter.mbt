@@ -1,0 +1,78 @@
+----
+import {
+  "moonbitlang/core/async/process",
+  "moonbitlang/core/async/stdio",
+  "moonbitlang/core/env",
+}
+----
+
+///|
+fn env_non_empty(name : String) -> String? {
+  match @env.get_env_var(name) {
+    Some(value) if !value.is_empty() => Some(value)
+    _ => None
+  }
+}
+
+///|
+async fn run_moon(
+  args : Array[String],
+  extra_env : Map[String, String],
+) -> Unit {
+  let result = @process.run(
+    "moon",
+    args,
+    extra_env~,
+    stdout=Inherit,
+    stderr=Inherit,
+  )
+  if result.exit_code != 0 {
+    @env.exit(result.exit_code)
+  }
+}
+
+///|
+fn main {
+  match @env.args()[1:] {
+    [] => ()
+    ["--help"] | ["-h"] => {
+      println("usage: moon run --target native scripts/check-native.mbtx")
+      return
+    }
+    _ => {
+      @stdio.stderr.text.write(
+        "usage: moon run --target native scripts/check-native.mbtx\n",
+      )
+      @env.exit(2)
+    }
+  }
+  let moon_cc = match env_non_empty("MOON_CC") {
+    Some(cc) => cc
+    None => env_non_empty("CC").unwrap_or("clang")
+  }
+  let base_env : Map[String, String] = {
+    "MOON_CC": moon_cc,
+    "QT_QPA_PLATFORM": "offscreen",
+    "UBSAN_OPTIONS": "halt_on_error=1:print_stacktrace=1",
+    "ASAN_OPTIONS": "halt_on_error=1",
+  }
+  run_moon(["update"], base_env)
+  run_moon(["check", "--target", "native", "--deny-warn"], base_env)
+  run_moon(["fmt", "--check"], base_env)
+  run_moon(
+    ["fmt", "--check", "build.mbtx", "scripts/check-native.mbtx"],
+    base_env,
+  )
+  run_moon(["info", "--target", "native"], base_env)
+  // Build the demo entry point, then exercise the binding test executable.
+  run_moon(["build", "--target", "native", "--deny-warn"], base_env)
+  run_moon(["test", "--target", "native", "--deny-warn"], base_env)
+  run_moon(["test", "--target", "native", "--deny-warn", "--release"], base_env)
+  // Validate the callback ABI and retained contexts with strict sanitizers.
+  let sanitize_env = base_env.copy()
+  sanitize_env["QPAINTER_SANITIZE"] = "1"
+  run_moon(
+    ["test", "--target", "native", "--deny-warn", "--release"],
+    sanitize_env,
+  )
+}

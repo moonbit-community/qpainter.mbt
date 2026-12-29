@@ -26,5 +26,5 @@ source = "src"
 preferred_target = "native"
 
 options(
-  "--moonbit-unstable-prebuild": "build.py",
+  "--moonbit-unstable-prebuild": "build.mbtx",
 )

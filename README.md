@@ -40,7 +40,7 @@ https://github.com/user-attachments/assets/7bf54e83-af97-4696-811e-e9e032dcc787
 
 ## Native build and validation
 
-Requires Python 3, CMake, Make, pkg-config, Qt 6 Core/Gui/Widgets development
+Requires CMake, Make, pkg-config, Qt 6 Core/Gui/Widgets development
 files, and a C++23 compiler supporting explicit object parameters (Clang 18+).
 On Ubuntu 24.04:
 
@@ -49,7 +49,7 @@ sudo apt-get install clang-18 cmake make qt6-base-dev pkg-config
 export MOON_CC=clang-18 CXX=clang++-18
 moon build --target native src/main
 QT_QPA_PLATFORM=offscreen moon test --target native
-bash scripts/check-native.sh
+moon run --target native scripts/check-native.mbtx
 ```
 
 On macOS, install Qt 6 and LLVM with Homebrew, expose Qt's pkg-config files,
