@@ -1,0 +1,149 @@
+----
+import {
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/process",
+  "moonbitlang/core/crypto/sha256",
+  "moonbitlang/core/env",
+}
+----
+
+///|
+fn env_non_empty(name : String) -> String? {
+  match @env.get_env_var(name) {
+    Some(value) if !value.is_empty() => Some(value)
+    _ => None
+  }
+}
+
+///|
+fn is_shell_safe(c : Char) -> Bool {
+  (c >= 'a' && c <= 'z') ||
+  (c >= 'A' && c <= 'Z') ||
+  (c >= '0' && c <= '9') ||
+  c == '_' ||
+  c == '@' ||
+  c == '%' ||
+  c == '+' ||
+  c == '=' ||
+  c == ':' ||
+  c == ',' ||
+  c == '.' ||
+  c == '/' ||
+  c == '-'
+}
+
+///|
+fn shell_quote(s : String) -> String {
+  if s.is_empty() {
+    return "''"
+  }
+  let mut safe = true
+  for c in s {
+    if !is_shell_safe(c) {
+      safe = false
+      break
+    }
+  }
+  if safe {
+    s
+  } else {
+    let escaped = s.replace_all(old="'", new="'\"'\"'")
+    "'\{escaped}'"
+  }
+}
+
+///|
+fn hex_encode(bytes : BytesView) -> String {
+  let out = StringBuilder()
+  for b in bytes {
+    out.write_string(b.to_hex())
+  }
+  out.to_string()
+}
+
+///|
+async fn run_to_stderr(program : String, args : Array[String]) -> Unit {
+  @process.run(program, args, stdout=Stderr, stderr=Inherit, accepted_exit_code=code => {
+    code == 0
+  })
+  |> ignore
+}
+
+///|
+async fn run_capture(program : String, args : Array[String]) -> String {
+  let result = @process.run(program, args, stdout=Collect, stderr=Inherit, accepted_exit_code=code => {
+    code == 0
+  })
+  result.stdout_text().trim().to_owned()
+}
+
+///|
+/// Build the Qt bridge and supply native linker flags to Moon.
+fn main {
+  let root = @fs.realpath(".")
+  let build = "\{root}/_build/qt-native"
+  let cxx = env_non_empty("CXX").unwrap_or("clang++")
+  let sanitize = @env.get_env_var("QPAINTER_SANITIZE") == Some("1")
+  let flags = if sanitize {
+    "-fsanitize=address,undefined -fno-omit-frame-pointer"
+  } else {
+    ""
+  }
+  let moon_home = match env_non_empty("MOON_HOME") {
+    Some(dir) => dir
+    None =>
+      match env_non_empty("HOME") {
+        Some(home) => "\{home}/.moon"
+        None => fail("HOME or MOON_HOME must be set")
+      }
+  }
+  run_to_stderr("cmake", [
+    "-S",
+    "\{root}/stub",
+    "-B",
+    build,
+    "-G",
+    "Unix Makefiles",
+    "-DCMAKE_CXX_COMPILER=\{cxx}",
+    "-DMOON_HOME=\{moon_home}",
+    "-DQPAINTER_SANITIZE=\{if sanitize { "ON" } else { "OFF" }}",
+  ])
+  run_to_stderr("cmake", ["--build", build, "-j", "2"])
+  // Moon does not track external archive contents in free-form linker flags.
+  // Use a content-addressed path so a rebuilt bridge always relinks consumers.
+  let archive = "\{build}/libqpainter_mbt.a"
+  let archive_bytes = @fs.read_binary(archive)
+  let digest = @sha256.sum256(archive_bytes[:])
+  let linked_archive = "\{build}/libqpainter_\{hex_encode(digest[:8])}.a"
+  if !@fs.exists(linked_archive) {
+    @fs.write_binary(linked_archive, archive_bytes[:])
+  }
+  let qt_libs = run_capture("pkg-config", ["--libs", "Qt6Widgets"])
+  let cxx_lib = if @async.platform is MacOS { "-lc++" } else { "-lstdc++" }
+  let parts : Array[String] = [shell_quote(linked_archive), qt_libs, cxx_lib]
+  if sanitize {
+    parts.push(flags)
+    if @async.platform is Linux {
+      // Moon links generated C with the C driver, which omits Clang's C++ UBSan
+      // support library. Include it explicitly for virtual-pointer checks in Qt.
+      let machine = run_capture("uname", ["-m"])
+      let runtime_name = "libclang_rt.ubsan_standalone_cxx-\{machine}.a"
+      let runtime = run_capture(cxx, ["-print-file-name=\{runtime_name}"])
+      if !@fs.exists(runtime) || !(@fs.kind(runtime) is Regular) {
+        fail("Install the Clang C++ sanitizer runtime: \{runtime_name}")
+      }
+      parts.push(shell_quote(runtime))
+    }
+  }
+  let link_flags = parts.filter(part => !part.is_empty()).join(" ")
+  let output : Json = {
+    "link_configs": [
+      {
+        "package": "moonbit-community/qpainter/qpainter",
+        "link_flags": link_flags,
+      },
+    ],
+  }
+  println(output.stringify())
+}

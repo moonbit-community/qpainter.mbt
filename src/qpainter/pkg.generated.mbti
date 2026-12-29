@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "moonbit-community/qpainter/qpainter"
 
 import {
@@ -952,14 +952,16 @@ pub fn key_to_string(Int32) -> String
 // Errors
 
 // Types and methods
-type KeyModifier derive(@debug.Debug)
+#derive(@debug.Debug)
+type KeyModifier
 pub fn KeyModifier::output(Self, &Logger) -> Unit
 #deprecated
 pub fn KeyModifier::to_repr(Self) -> @debug.Repr
 pub fn KeyModifier::to_string(Self) -> String
 pub impl Show for KeyModifier
 
-type MouseButton derive(@debug.Debug)
+#derive(@debug.Debug)
+type MouseButton
 pub fn MouseButton::output(Self, &Logger) -> Unit
 #deprecated
 pub fn MouseButton::to_repr(Self) -> @debug.Repr
